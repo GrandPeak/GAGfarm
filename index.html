@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Garden Tycoon: Quality & Water Update</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+
+        :root {
+            --bg-color: #222;
+            --panel-color: #333;
+            --accent: #27ae60;
+            --text-color: #eee;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'VT323', monospace;
+            margin: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* 鼠标样式：浇水模式 */
+        body.watering-cursor {
+            cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="%233498db" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.74 5.74c.84.84 1.26 2.01 1.26 3.19 0 2.34-1.91 4.23-4.25 4.23H9.25C6.91 15.85 5 13.96 5 11.62c0-1.18.42-2.35 1.26-3.19L12 2.69z"/></svg>') 16 16, crosshair;
+        }
+
+        /* --- 顶部栏 --- */
+        #top-bar {
+            background: #2c3e50;
+            padding: 10px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 4px solid #000;
+            z-index: 10;
+            height: 50px;
+        }
+        .stat { font-size: 24px; color: #f1c40f; display: flex; gap: 10px; align-items: center; }
+
+        /* --- 游戏主区域 --- */
+        #main-container {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        /* 左侧：工具栏 + 花园 */
+        #game-left {
+            flex: 2;
+            position: relative;
+            display: flex;
+            flex-direction: row;
+        }
+
+        /* 侧边工具栏 (浇水按钮) */
+        #sidebar-tools {
+            width: 60px;
+            background: #1a1a1a;
+            border-right: 4px solid #000;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding-top: 20px;
+            gap: 20px;
+        }
+
+        .tool-btn {
+            width: 45px;
+            height: 45px;
+            background: #34495e;
+            border: 2px solid #7f8c8d;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 24px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: 0.2s;
+        }
+        
+        .tool-btn:hover { transform: scale(1.1); }
+        
+        .tool-btn.active {
+            background: #3498db;
+            border-color: #fff;
+            box-shadow: 0 0 10px #3498db;
+        }
+
+        /* 花园网格 */
+        #garden-grid {
+            flex: 1;
+            background: #27ae60;
+            padding: 20px;
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            grid-auto-rows: 90px;
+            gap: 15px;
+            overflow-y: auto;
+            /* 像素草地背景 */
+            background-image: radial-gradient(#2ecc71 15%, transparent 16%), radial-gradient(#2ecc71 15%, transparent 16%);
+            background-size: 20px 20px;
+            background-position: 0 0, 10px 10px;
+        }
+
+        /* 地块 */
+        .plot {
+            width: 80px;
+            height: 80px;
+            background: #5d4037;
+            border: 4px solid #3e2723;
+            position: relative;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: flex-end;
+            margin: auto;
+            image-rendering: pixelated;
+            box-shadow: 5px 5px 0 rgba(0,0,0,0.3);
+        }
+
+        .plot:hover { filter: brightness(1.1); transform: translateY(-2px); }
+        .plot:active { transform: translateY(0); }
+
+        .plot.locked {
+            background: #34495e;
+            opacity: 0.7;
+            cursor: not-allowed;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .plot.locked::after { content: "🔒"; font-size: 24px; }
+        .plot.locked.purchasable { cursor: pointer; border-color: #f1c40f; }
+
+        /* 进度条 */
+        .progress-bar-container {
+            position: absolute;
+            top: -12px;
+            left: 0;
+            width: 100%;
+            height: 6px;
+            background: #000;
+            display: none;
+        }
+        .progress-fill { height: 100%; background: #f1c40f; width: 0%; transition: width 0.1s linear; }
+
+        /* 浇水标记 */
+        .water-count {
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            font-size: 10px;
+            display: flex;
+            gap: 1px;
+        }
+        .drop-icon { color: #3498db; opacity: 0.3; }
+        .drop-icon.filled { opacity: 1; text-shadow: 0 0 2px #fff; }
+
+        /* 右侧面板 */
+        #right-panel {
+            flex: 1;
+            min-width: 300px;
+            background: #2c3e50;
+            border-left: 4px solid #000;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .tabs { display: flex; border-bottom: 4px solid #000; }
+        .tab {
+            flex: 1;
+            padding: 12px;
+            text-align: center;
+            background: #34495e;
+            cursor: pointer;
+            color: #bdc3c7;
+            font-size: 18px;
+        }
+        .tab.active { background: #e67e22; color: #fff; font-weight: bold; }
+
+        .content-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 10px;
+            background: #222;
+        }
+
+        /* 列表项卡片 */
+        .card {
+            background: #333;
+            border: 2px solid #000;
+            margin-bottom: 8px;
+            padding: 8px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+        }
+        .card:hover { background: #444; }
+        .card.selected { border-color: #f1c40f; background: #2c3e50; }
+
+        .card-icon { font-size: 24px; width: 40px; text-align: center; }
+        .card-info { flex: 1; }
+        .card-title { color: #fff; font-size: 18px; }
+        .card-sub { color: #888; font-size: 14px; }
+
+        /* 品质标签 */
+        .quality-tag {
+            font-size: 12px;
+            padding: 2px 4px;
+            border-radius: 2px;
+            color: #000;
+            font-weight: bold;
+            margin-left: 5px;
+            text-transform: uppercase;
+        }
+
+        /* 底部操作区 */
+        #action-area {
+            padding: 15px;
+            background: #1a1a1a;
+            border-top: 4px solid #000;
+            text-align: center;
+        }
+        .btn-main {
+            background: #27ae60;
+            color: white;
+            border: 4px solid #1e8449;
+            padding: 10px 30px;
+            font-family: inherit;
+            font-size: 20px;
+            cursor: pointer;
+            width: 100%;
+        }
+        .btn-main:active { transform: translateY(2px); }
+        .btn-sell { background: #c0392b; border-color: #922b21; }
+
+        /* 动画特效 */
+        .floater {
+            position: absolute;
+            font-weight: bold;
+            pointer-events: none;
+            animation: floatUp 1.2s forwards;
+            z-index: 100;
+            text-shadow: 1px 1px 0 #000;
+            white-space: pre;
+            text-align: center;
+        }
+        @keyframes floatUp {
+            0% { transform: translateY(0) scale(1); opacity: 1; }
+            100% { transform: translateY(-50px) scale(1.2); opacity: 0; }
+        }
+
+        .water-anim {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(52, 152, 219, 0.3);
+            pointer-events: none;
+            animation: splash 0.5s forwards;
+        }
+        @keyframes splash {
+            0% { opacity: 0; transform: scale(0.8); }
+            50% { opacity: 0.6; transform: scale(1.1); }
+            100% { opacity: 0; transform: scale(1); }
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="top-bar">
+        <div class="stat">🌿 ROBLOX GARDEN</div>
+        <div class="stat">💰 $<span id="money-display">0</span></div>
+    </div>
+
+    <div id="main-container">
+        
+        <!-- 左侧区域 -->
+        <div id="game-left">
+            <!-- 侧边工具栏 -->
+            <div id="sidebar-tools">
+                <div id="water-btn" class="tool-btn" onclick="toggleWaterMode()" title="Watering Mode">
+                    🚿
+                </div>
+            </div>
+
+            <!-- 花园 -->
+            <div id="garden-grid">
+                <!-- 地块由 JS 生成 -->
+            </div>
+        </div>
+
+        <!-- 右侧区域 -->
+        <div id="right-panel">
+            <div class="tabs">
+                <div class="tab active" onclick="setTab('shop')">Shop</div>
+                <div class="tab" onclick="setTab('seeds')">Seeds</div>
+                <div class="tab" onclick="setTab('barn')">Barn</div>
+            </div>
+            
+            <div id="list-container" class="content-list"></div>
+
+            <div id="action-area">
+                <button id="main-action-btn" class="btn-main" onclick="handleMainAction()">ACTION</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 配置数据 ---
+
+        // 品质系统
+        const QUALITIES = [
+            { id: 'NORMAL', name: 'Normal', mult: 1, color: '#bdc3c7', chance: 60 },
+            { id: 'BRONZE', name: 'Bronze', mult: 1.5, color: '#cd7f32', chance: 25 },
+            { id: 'SILVER', name: 'Silver', mult: 2.5, color: '#95a5a6', chance: 10 },
+            { id: 'GOLD',   name: 'Gold',   mult: 5,   color: '#f1c40f', chance: 4 },
+            { id: 'DIAMOND',name: 'Diamond',mult: 15,  color: '#3498db', chance: 0.9 },
+            { id: 'RAINBOW',name: 'RAINBOW',mult: 50,  color: '#e74c3c', chance: 0.1 } // 0.1% 几率
+        ];
+
+        // 50 种植物，时间大幅延长 (单位: 毫秒)
+        // 从 15秒 到 1小时不等
+        const PLANTS = [];
+        const PLANT_NAMES = [
+            "Carrot", "Lettuce", "Wheat", "Tomato", "Corn", "Potato", "Radish", "Onion", "Garlic", "Pepper",
+            "Strawberry", "Blueberry", "Raspberry", "Grape", "Melon", "Pumpkin", "Squash", "Zucchini", "Cucumber", "Eggplant",
+            "Rose", "Tulip", "Daisy", "Sunflower", "Lily", "Orchid", "Lavender", "Jasmine", "Lotus", "Cactus",
+            "Bamboo", "Bonsai", "Fern", "Moss", "Mushroom", "Truffle", "Ginseng", "Mandrake", "Herb", "Spice",
+            "Crystal", "Gold Leaf", "Star Fruit", "Moon Berry", "Sun Flower", "Void Root", "Mana Herb", "Dragon Fruit", "Phoenix Ash", "Yggdrasil"
+        ];
+        
+        const ICONS = ['🥕','🥬','🌾','🍅','🌽','🥔','🍠','🧅','🧄','🌶️','🍓','🫐','🍇','🍇','🍈','🎃','🥒','🥒','🥒','🍆','🌹','🌷','🌼','🌻','🌺','🌸','🪻','🏵️','🪷','🌵','🎍','🪴','🌿','🌱','🍄','🍄','🥕','🌿','🌿','🧂','💎','🍂','⭐','🌙','☀️','🌑','🧪','🐲','🔥','🌳'];
+
+        // 生成植物数据
+        for(let i=0; i<50; i++) {
+            // 价格指数增长
+            let basePrice = Math.floor(10 * Math.pow(1.2, i));
+            
+            // 时间：前5个比较快(10s-30s)，后面开始分钟级，最后很长
+            let timeMs;
+            if (i < 5) timeMs = 10000 + (i * 5000); // 10s - 30s
+            else if (i < 20) timeMs = 60000 + ((i-5) * 60000); // 1m - 15m
+            else timeMs = 15 * 60000 + ((i-20) * 300000); // 15m + ... (long)
+
+            PLANTS.push({
+                id: i,
+                name: PLANT_NAMES[i],
+                icon: ICONS[i] || '🌱',
+                basePrice: basePrice,
+                growTime: timeMs
+            });
+        }
+
+        // --- 游戏状态 ---
+        let state = {
+            money: 100,
+            plotsUnlocked: 4,
+            plots: [], // { status: 'empty'|'growing'|'ready', plantId, startTime, waterCount, lastWaterTime }
+            inventory: {}, // { plantId: count }
+            barn: [], // { uid, plantId, weight, quality, value }
+            selectedShopId: null,
+            selectedSeedId: null,
+            currentTab: 'shop',
+            waterMode: false
+        };
+
+        const MAX_PLOTS = 16;
+        const PLOT_COST_BASE = 200;
+
+        // --- 初始化 ---
+        function init() {
+            // 加载存档
+            loadGame();
+
+            // 初始化地块结构
+            if (state.plots.length === 0) {
+                for(let i=0; i<MAX_PLOTS; i++) {
+                    state.plots.push({ status: 'empty', locked: i >= 4 });
+                }
+            }
+
+            renderGrid();
+            setTab('shop');
+            updateUI();
+            
+            // 游戏循环
+            requestAnimationFrame(gameLoop);
+            // 自动保存
+            setInterval(saveGame, 5000);
+        }
+
+        // --- 核心逻辑：UI 渲染 ---
+        
+        function renderGrid() {
+            const grid = document.getElementById('garden-grid');
+            grid.innerHTML = '';
+
+            state.plots.forEach((plot, i) => {
+                let div = document.createElement('div');
+                div.className = 'plot';
+                div.id = `plot-${i}`;
+                
+                if (plot.locked) {
+                    div.className = 'plot locked';
+                    if (i === state.plotsUnlocked) div.classList.add('purchasable'); // 下一个可购买的
+                    div.onclick = () => buyPlot(i);
+                } else {
+                    div.onclick = () => handlePlotInteraction(i);
+                    
+                    // 进度条
+                    let bar = document.createElement('div');
+                    bar.className = 'progress-bar-container';
+                    let fill = document.createElement('div');
+                    fill.className = 'progress-fill';
+                    bar.appendChild(fill);
+                    div.appendChild(bar);
+
+                    // 浇水指示器
+                    let waterInd = document.createElement('div');
+                    waterInd.className = 'water-count';
+                    waterInd.innerHTML = `
+                        <span class="drop-icon ${plot.waterCount >= 1 ? 'filled':''}">💧</span>
+                        <span class="drop-icon ${plot.waterCount >= 2 ? 'filled':''}">💧</span>
+                    `;
+                    div.appendChild(waterInd);
+
+                    // 绘制当前植物状态
+                    if (plot.status !== 'empty') {
+                        drawPlantCanvas(div, plot);
+                    }
+                }
+                grid.appendChild(div);
+            });
+        }
+
+        function setTab(tab) {
+            state.currentTab = tab;
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab')[tab === 'shop' ? 0 : tab === 'seeds' ? 1 : 2].classList.add('active');
+            
+            renderList();
+            updateActionBtn();
+        }
+
+        function renderList() {
+            const list = document.getElementById('list-container');
+            list.innerHTML = '';
+
+            if (state.currentTab === 'shop') {
+                PLANTS.forEach(p => {
+                    let item = createCard(p.icon, p.name, `$${p.basePrice} | ⏳ ${formatTime(p.growTime)}`, () => {
+                        state.selectedShopId = p.id;
+                        renderList(); // 更新选中样式
+                    }, state.selectedShopId === p.id);
+                    list.appendChild(item);
+                });
+            } else if (state.currentTab === 'seeds') {
+                let hasSeeds = false;
+                for(let id in state.inventory) {
+                    if(state.inventory[id] > 0) {
+                        hasSeeds = true;
+                        let p = PLANTS[id];
+                        let item = createCard(p.icon, p.name, `Owned: x${state.inventory[id]}`, () => {
+                            state.selectedSeedId = id;
+                            renderList();
+                        }, state.selectedSeedId == id); // 注意类型转换
+                        list.appendChild(item);
+                    }
+                }
+                if(!hasSeeds) list.innerHTML = "<div style='color:#777; padding:10px;'>No seeds. Go buy some!</div>";
+            } else if (state.currentTab === 'barn') {
+                if(state.barn.length === 0) list.innerHTML = "<div style='color:#777; padding:10px;'>Barn empty. Harvest something!</div>";
+                // 倒序显示
+                [...state.barn].reverse().forEach(item => {
+                    let p = PLANTS[item.plantId];
+                    let q = getQualityById(item.quality);
+                    let sub = `⚖️ ${item.weight}kg <span class='quality-tag' style='background:${q.color}'>${q.name}</span> 💰$${item.value}`;
+                    let card = createCard(p.icon, p.name, sub, null, false);
+                    card.style.cursor = "default";
+                    list.appendChild(card);
+                });
+            }
+        }
+
+        function createCard(icon, title, sub, onClick, isSelected) {
+            let div = document.createElement('div');
+            div.className = `card ${isSelected ? 'selected' : ''}`;
+            if(onClick) div.onclick = onClick;
+            div.innerHTML = `
+                <div class="card-icon">${icon}</div>
+                <div class="card-info">
+                    <div class="card-title">${title}</div>
+                    <div class="card-sub">${sub}</div>
+                </div>
+            `;
+            return div;
+        }
+
+        function updateActionBtn() {
+            const btn = document.getElementById('main-action-btn');
+            btn.className = 'btn-main'; // Reset
+            if (state.currentTab === 'shop') {
+                btn.innerText = "BUY SEED";
+                btn.onclick = buySeed;
+            } else if (state.currentTab === 'seeds') {
+                btn.innerText = "PLANT MODE";
+                btn.style.background = "#7f8c8d"; // 提示用户去点击地块
+                btn.onclick = () => alert("Click a plot on the left to plant!");
+            } else if (state.currentTab === 'barn') {
+                btn.innerText = "SELL ALL";
+                btn.className = 'btn-main btn-sell';
+                btn.onclick = sellAll;
+            }
+        }
+
+        // --- 核心逻辑：交互 ---
+
+        function toggleWaterMode() {
+            state.waterMode = !state.waterMode;
+            let btn = document.getElementById('water-btn');
+            
+            if (state.waterMode) {
+                btn.classList.add('active');
+                document.body.classList.add('watering-cursor');
+            } else {
+                btn.classList.remove('active');
+                document.body.classList.remove('watering-cursor');
+            }
+        }
+
+        function handlePlotInteraction(index) {
+            let plot = state.plots[index];
+
+            // 1. 浇水逻辑
+            if (state.waterMode) {
+                if (plot.status === 'growing') {
+                    waterPlant(index);
+                } else {
+                    showFloatText(index, "Can't water!", "#e74c3c");
+                }
+                return;
+            }
+
+            // 2. 种植逻辑
+            if (plot.status === 'empty') {
+                if (state.selectedSeedId != null && state.inventory[state.selectedSeedId] > 0) {
+                    plantSeed(index, state.selectedSeedId);
+                } else {
+                    showFloatText(index, "Select a seed!", "#f39c12");
+                    setTab('seeds');
+                }
+            } 
+            // 3. 收获逻辑
+            else if (plot.status === 'ready') {
+                harvestPlant(index);
+            }
+            // 4. 生长中提示
+            else if (plot.status === 'growing') {
+                let p = PLANTS[plot.plantId];
+                let left = Math.ceil((p.growTime - (Date.now() - plot.startTime)) / 1000);
+                showFloatText(index, `${left}s left`, "#fff");
+            }
+        }
+
+        function waterPlant(index) {
+            let plot = state.plots[index];
+            let now = Date.now();
+
+            // 检查冷却
+            if (plot.lastWaterTime && (now - plot.lastWaterTime < 2000)) {
+                return; // Cooldown
+            }
+
+            // 检查次数限制
+            if (plot.waterCount >= 2) {
+                showFloatText(index, "Max Water!", "#e74c3c");
+                return;
+            }
+
+            // 执行浇水
+            plot.waterCount++;
+            plot.lastWaterTime = now;
+            let plant = PLANTS[plot.plantId];
+            
+            // 减少 10% 总时间 -> 相当于开始时间提前了 10% 的 growTime
+            let reduction = plant.growTime * 0.10;
+            plot.startTime -= reduction;
+
+            // 视觉特效
+            showFloatText(index, "-10% Time!", "#3498db");
+            createWaterEffect(index);
+            
+            // 更新水滴 UI
+            let pDiv = document.getElementById(`plot-${index}`);
+            let spans = pDiv.querySelectorAll('.drop-icon');
+            if (plot.waterCount >= 1) spans[0].classList.add('filled');
+            if (plot.waterCount >= 2) spans[1].classList.add('filled');
+            
+            saveGame();
+        }
+
+        function plantSeed(index, seedId) {
+            state.inventory[seedId]--;
+            let plot = state.plots[index];
+            plot.status = 'growing';
+            plot.plantId = seedId;
+            plot.startTime = Date.now();
+            plot.waterCount = 0;
+            plot.lastWaterTime = 0;
+            
+            // UI 更新
+            renderList(); // 更新种子数量
+            drawPlantCanvas(document.getElementById(`plot-${index}`), plot);
+            document.querySelector(`#plot-${index} .progress-bar-container`).style.display = 'block';
+            
+            // 重置水滴
+            let pDiv = document.getElementById(`plot-${index}`);
+            pDiv.querySelectorAll('.drop-icon').forEach(s => s.classList.remove('filled'));
+        }
+
+        function harvestPlant(index) {
+            let plot = state.plots[index];
+            let plant = PLANTS[plot.plantId];
+
+            // 1. 随机重量 (0.5kg ~ 10kg)
+            let weight = (Math.random() * 9.5 + 0.5).toFixed(2);
+            
+            // 2. 随机品质
+            let qualityObj = rollQuality();
+            
+            // 3. 计算价值 (基础 * 重量 * 品质)
+            let val = Math.floor(plant.basePrice * weight * qualityObj.mult);
+
+            state.barn.push({
+                uid: Date.now() + Math.random(),
+                plantId: plot.plantId,
+                weight: weight,
+                quality: qualityObj.id,
+                value: val
+            });
+
+            // 浮动文字
+            let color = qualityObj.color;
+            let text = `+$${val}`;
+            if (qualityObj.id !== 'NORMAL') text = `${qualityObj.name}!\n` + text;
+            showFloatText(index, text, color);
+
+            // 清理
+            plot.status = 'empty';
+            plot.plantId = null;
+            let pDiv = document.getElementById(`plot-${index}`);
+            pDiv.querySelector('canvas').remove();
+            pDiv.querySelector('.progress-bar-container').style.display = 'none';
+
+            if (state.currentTab === 'barn') renderList();
+            saveGame();
+        }
+
+        function buySeed() {
+            if (state.selectedShopId === null) return alert("Select a plant first!");
+            let p = PLANTS[state.selectedShopId];
+            if (state.money >= p.basePrice) {
+                state.money -= p.basePrice;
+                if (!state.inventory[p.id]) state.inventory[p.id] = 0;
+                state.inventory[p.id]++;
+                
+                showFloatTextNav("Bought " + p.name);
+                updateUI();
+            } else {
+                alert("Not enough money!");
+            }
+        }
+
+        function buyPlot(index) {
+            if (index !== state.plotsUnlocked) return; // 只能按顺序买
+            let cost = Math.floor(PLOT_COST_BASE * Math.pow(1.6, index - 4));
+            
+            if (state.money >= cost) {
+                if (confirm(`Unlock Plot #${index + 1} for $${cost}?`)) {
+                    state.money -= cost;
+                    state.plotsUnlocked++;
+                    state.plots[index].locked = false;
+                    renderGrid(); // 重绘解锁状态
+                    updateUI();
+                }
+            } else {
+                alert(`Need $${cost} to unlock!`);
+            }
+        }
+
+        function sellAll() {
+            if (state.barn.length === 0) return;
+            let total = 0;
+            state.barn.forEach(i => total += i.value);
+            state.money += total;
+            state.barn = [];
+            
+            showFloatTextNav(`Sold All: +$${total}`);
+            renderList();
+            updateUI();
+            saveGame();
+        }
+
+        // --- 辅助逻辑 ---
+
+        function rollQuality() {
+            let rand = Math.random() * 100; // 0-100
+            let cumulative = 0;
+            // 按概率从小到大判断 (Chance 属性是百分比)
+            // Normal 60, Bronze 25, Silver 10, Gold 4, Diamond 0.9, Rainbow 0.1
+            // 这里的逻辑需要反过来，或者累积判断
+            
+            // 简单累积法：
+            // rand < 0.1 -> Rainbow
+            // rand < 1.0 -> Diamond
+            // rand < 5.0 -> Gold
+            // ...
+            
+            if (rand < 0.1) return getQualityById('RAINBOW');
+            if (rand < 1.0) return getQualityById('DIAMOND');
+            if (rand < 5.0) return getQualityById('GOLD');
+            if (rand < 15.0) return getQualityById('SILVER');
+            if (rand < 40.0) return getQualityById('BRONZE');
+            return getQualityById('NORMAL');
+        }
+
+        function getQualityById(id) {
+            return QUALITIES.find(q => q.id === id) || QUALITIES[0];
+        }
+
+        function updateUI() {
+            document.getElementById('money-display').innerText = state.money;
+        }
+
+        function formatTime(ms) {
+            let s = Math.ceil(ms / 1000);
+            if (s < 60) return s + 's';
+            let m = Math.floor(s / 60);
+            return m + 'm';
+        }
+
+        // --- 视觉特效 ---
+
+        function drawPlantCanvas(parent, plot) {
+            let old = parent.querySelector('canvas');
+            if (old) old.remove();
+
+            let canvas = document.createElement('canvas');
+            canvas.width = 32;
+            canvas.height = 32;
+            canvas.style.cssText = "width:64px; height:64px; image-rendering:pixelated; pointer-events:none; position:absolute; bottom:5px;";
+            let ctx = canvas.getContext('2d');
+
+            let p = PLANTS[plot.plantId];
+            
+            if (plot.status === 'ready') {
+                // 成熟植物绘制
+                ctx.fillStyle = "#2ecc71"; // 茎
+                ctx.fillRect(14, 16, 4, 16);
+                ctx.fillStyle = getColorForPlant(p.id); // 花/果
+                // 简单的像素块代表果实
+                ctx.fillRect(10, 8, 12, 12);
+                // 高光
+                ctx.fillStyle = "rgba(255,255,255,0.3)";
+                ctx.fillRect(12, 10, 4, 4);
+            } else {
+                // 幼苗
+                ctx.fillStyle = "#27ae60";
+                ctx.fillRect(14, 24, 4, 8); // 茎
+                ctx.fillRect(10, 22, 4, 4); // 左叶
+                ctx.fillRect(18, 22, 4, 4); // 右叶
+            }
+            parent.appendChild(canvas);
+        }
+
+        function getColorForPlant(id) {
+            let colors = ['#e67e22', '#2ecc71', '#f1c40f', '#e74c3c', '#9b59b6', '#3498db'];
+            return colors[id % colors.length];
+        }
+
+        function showFloatText(plotIndex, text, color) {
+            let div = document.getElementById(`plot-${plotIndex}`);
+            let el = document.createElement('div');
+            el.className = 'floater';
+            el.innerText = text;
+            el.style.color = color;
+            el.style.left = '50%';
+            el.style.top = '20%';
+            el.style.transform = "translate(-50%, -50%)";
+            div.appendChild(el);
+            setTimeout(() => el.remove(), 1200);
+        }
+        
+        function showFloatTextNav(text) {
+             let el = document.createElement('div');
+             el.className = 'floater';
+             el.innerText = text;
+             el.style.color = "#fff";
+             el.style.top = "60px";
+             el.style.right = "20px";
+             el.style.fontSize = "20px";
+             document.body.appendChild(el);
+             setTimeout(() => el.remove(), 1200);
+        }
+
+        function createWaterEffect(index) {
+            let div = document.getElementById(`plot-${index}`);
+            let eff = document.createElement('div');
+            eff.className = 'water-anim';
+            div.appendChild(eff);
+            setTimeout(() => eff.remove(), 500);
+        }
+
+        // --- 游戏循环 ---
+        function gameLoop() {
+            let now = Date.now();
+            
+            state.plots.forEach((plot, i) => {
+                if (plot.status === 'growing') {
+                    let p = PLANTS[plot.plantId];
+                    let elapsed = now - plot.startTime;
+                    
+                    if (elapsed >= p.growTime) {
+                        plot.status = 'ready';
+                        // 重绘为成熟状态
+                        let div = document.getElementById(`plot-${i}`);
+                        drawPlantCanvas(div, plot);
+                        div.querySelector('.progress-bar-container').style.display = 'none';
+                    } else {
+                        // 更新进度条
+                        let pct = (elapsed / p.growTime) * 100;
+                        let div = document.getElementById(`plot-${i}`);
+                        let fill = div.querySelector('.progress-fill');
+                        if(fill) fill.style.width = pct + '%';
+                    }
+                }
+            });
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 存档系统
+        function saveGame() {
+            localStorage.setItem('gardenTycoonV2', JSON.stringify(state));
+        }
+        function loadGame() {
+            let d = localStorage.getItem('gardenTycoonV2');
+            if (d) {
+                let saved = JSON.parse(d);
+                state = { ...state, ...saved };
+                // 恢复时重新计算 UI 状态
+            }
+        }
+
+        init();
+
+    </script>
+</body>
+</html>
